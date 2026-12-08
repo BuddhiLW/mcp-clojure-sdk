@@ -439,7 +439,8 @@
                                  :properties {"result" {:type "number"}}}}
             handler-response {:result 42}
             coerced (server/coerce-tool-response tool handler-response)]
-        (is (= {:content [{:result 42}], :structuredContent [{:result 42}]}
+        (is (= {:content [{:type "text", :text "{\"result\":42}"}],
+                :structuredContent {"result" 42}}
                coerced))
         (is (contains? coerced :structuredContent)
             "Should include structuredContent when tool has outputSchema")))))

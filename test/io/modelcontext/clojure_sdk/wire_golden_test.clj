@@ -109,14 +109,17 @@
 (deftest tools-call-result-golden
   (is (= {:jsonrpc "2.0", :id 4, :result {:content [{:type "text", :text "hi"}]}}
          (answer 4 "tools/call" {:name "echo", :arguments {:message "hi"}})))
-  (testing "a tool with an outputSchema whose value is not a content block"
-    (is (= {:jsonrpc "2.0", :id 5, :result nil}
+  (testing "a tool with an outputSchema answering a bare map"
+    (is (= {:jsonrpc "2.0",
+            :id 5,
+            :result {:content [{:type "text", :text "{\"result\":42}"}],
+                     :structuredContent {"result" 42}}}
            (answer 5 "tools/call" {:name "calc", :arguments {}}))))
   (testing "a tool with an outputSchema answering text"
     (is (= {:jsonrpc "2.0",
             :id 5,
             :result {:content [{:type "text", :text "42"}],
-                     :structuredContent [{:type "text", :text "42"}]}}
+                     :structuredContent {"result" [{"type" "text", "text" "42"}]}}}
            (answer 5 "tools/call" {:name "calc-text", :arguments {}})))))
 
 (deftest tools-call-tool-error-golden
@@ -129,17 +132,17 @@
   (testing "unknown tool"
     (is (= {:jsonrpc "2.0",
             :id 7,
-            :error {:code -32601, :message "Tool not found", :data {:tool-name "nope"}}}
+            :error {:code -32602, :message "Tool not found", :data {:tool-name "nope"}}}
            (answer 7 "tools/call" {:name "nope", :arguments {}}))))
   (testing "unknown prompt"
     (is (= {:jsonrpc "2.0",
             :id 8,
-            :error {:code -32601, :message "Prompt not found", :data {:prompt-name "nope"}}}
+            :error {:code -32602, :message "Prompt not found", :data {:prompt-name "nope"}}}
            (answer 8 "prompts/get" {:name "nope"}))))
   (testing "unknown resource"
     (is (= {:jsonrpc "2.0",
             :id 9,
-            :error {:code -32601, :message "Resource not found", :data {:uri "file:///nope"}}}
+            :error {:code -32002, :message "Resource not found", :data {:uri "file:///nope"}}}
            (answer 9 "resources/read" {:uri "file:///nope"})))))
 
 (deftest jsonrpc-errors-golden
