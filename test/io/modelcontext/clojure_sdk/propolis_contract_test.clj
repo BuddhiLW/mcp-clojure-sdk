@@ -8,7 +8,8 @@
             [propolis.core.errors :as errors]
             [propolis.mcp.schema :as schema]
             [propolis.mcp.revisions :as revisions]
-            [io.modelcontext.clojure-sdk.specs :as specs]))
+            [io.modelcontext.clojure-sdk.specs :as specs]
+            [jsonista.core :as json]))
 
 (defn- valid? [contract revision value]
   (m/validate (schema/schema-for contract revision) value))
@@ -50,6 +51,20 @@
         (is (= (and (revisions/feature? revision :structured-content)
                     (not (contains? response :type)))
                (contains? result :structuredContent)))))))
+
+(deftest structured-content-keys-match-the-json-text
+  (testing "namespaced and non-keyword keys are stringified as the JSON text writes them"
+    (let [response {:a/b 1, :c {:d/e 2, :f [{:g/h 3}]}, 4 5}
+          result (server/coerce-tool-response tool-with-output response)
+          text (get-in result [:content 0 :text])]
+      (is (= {"a/b" 1, "c" {"d/e" 2, "f" [{"g/h" 3}]}, "4" 5}
+             (:structuredContent result)))
+      (is (= (json/read-value text) (:structuredContent result)))))
+  (testing "a handler's :structuredContent is stringified the same way"
+    (let [result (server/coerce-tool-response
+                   tool-with-output
+                   {:content [{:type "text", :text "x"}], :structuredContent {:n/m 1}})]
+      (is (= {"n/m" 1} (:structuredContent result))))))
 
 (deftest not-found-codes-follow-mcp
   (is (= (errors/code-of :jsonrpc/invalid-params) (:code (mcp.errors/by-key :tool-not-found))))

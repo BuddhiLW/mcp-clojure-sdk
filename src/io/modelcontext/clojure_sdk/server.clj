@@ -106,6 +106,24 @@
         (structured-only? response) (dissoc response :_meta)
         :else nil))
 
+(defn- json-key
+  "The JSON object key of a map key: a keyword keeps its namespace (:a/b ->
+  \"a/b\"), anything else is str'd. The one key function of both the JSON
+  text and structuredContent, so the two always agree."
+  [k]
+  (if (keyword? k) (subs (str k) 1) (str k)))
+
+(def ^:private json-mapper (json/object-mapper {:encode-key-fn json-key}))
+
+(defn- json-keys
+  "`x` with every map key, at any depth, replaced by its json-key."
+  [x]
+  (walk/postwalk (fn [v]
+                   (if (map? v)
+                     (into {} (map (fn [[k v']] [(json-key k) v'])) v)
+                     v))
+                 x))
+
 (defn coerce-tool-response
   "Coerces a tool response into an MCP CallToolResult shaped for `revision`
    (default: the server's newest supported revision).
@@ -133,7 +151,7 @@
          content (if (sequential? content) (vec content) [content])
          structured (when (:outputSchema tool) (structured-value response))
          content (if (and structured (structured-only? response))
-                   [{:type "text", :text (json/write-value-as-string structured)}]
+                   [{:type "text", :text (json/write-value-as-string structured json-mapper)}]
                    content)]
      ;; NOTE: Must use string key "_meta" - keyword :_meta becomes "meta"
      ;; due to jsonrpc4clj camelCase conversion stripping underscore prefix
@@ -141,8 +159,7 @@
                                             content
                                             {:structured structured})]
        (cond-> result
-         (contains? result :structuredContent) (update :structuredContent
-                                                       walk/stringify-keys)
+         (contains? result :structuredContent) (update :structuredContent json-keys)
          meta-data (assoc "_meta" meta-data))))))
 
 (defn- handle-call-tool
