@@ -77,10 +77,13 @@
   (log/trace :fn :handle-list-tools)
   {:tools (mapv :tool (vals @(:tools context)))})
 
-(def ^:private structured-revision
-  "The revision whose rules shape the result of a tool with an outputSchema:
-  the first that defines outputSchema, where structuredContent is an object."
-  "2025-06-18")
+(defn- agreed-revision
+  "The revision the client agreed at initialize (stored at (:protocol
+  context)); before an initialize, the server's newest, the one negotiation
+  answers a client that names none it supports."
+  [context]
+  (or (some-> (:protocol context) deref)
+      (first specs/supported-protocol-versions)))
 
 (defn- content-block? [x] (and (map? x) (contains? x :type)))
 
@@ -104,39 +107,43 @@
         :else nil))
 
 (defn coerce-tool-response
-  "Coerces a tool response into an MCP CallToolResult.
+  "Coerces a tool response into an MCP CallToolResult shaped for `revision`
+   (default: the server's newest supported revision).
    If the response is not sequential, wraps it in a vector.
    If the tool has an outputSchema, adds structuredContent as a JSON object
    with string keys: a bare map answered by the handler (its JSON text becomes
    the content) or the handler's :structuredContent. A handler that answers
-   content blocks gets no structuredContent.
+   content blocks gets no structuredContent, and neither does a revision
+   whose schema has no structuredContent (propolis.mcp.results drops it).
    Preserves _meta field from response for bidirectional async communication.
 
    IMPORTANT: Uses string key \"_meta\" not keyword :_meta because jsonrpc4clj's
    camelCase converter (csk/->camelCaseString) strips underscore prefixes from
    keywords, turning :_meta into \"meta\". String keys bypass this conversion."
-  [tool response]
-  (let [;; Handle case where response is a map with :_meta (keyword from handler)
-        meta-data (when (map? response) (:_meta response))
-        ;; Extract content - if response is a map with content keys, use them
-        content (cond
-                  (and (map? response) (:content response)) (:content response)
-                  (sequential? response) (vec response)
-                  :else [response])
-        content (if (sequential? content) (vec content) [content])
-        structured (when (:outputSchema tool) (structured-value response))
-        content (if (and structured (structured-only? response))
-                  [{:type "text", :text (json/write-value-as-string structured)}]
-                  content)]
-    ;; NOTE: Must use string key "_meta" - keyword :_meta becomes "meta"
-    ;; due to jsonrpc4clj camelCase conversion stripping underscore prefix
-    (let [result (results/call-tool-result structured-revision
-                                           content
-                                           {:structured structured})]
-      (cond-> result
-        (contains? result :structuredContent) (update :structuredContent
-                                                      walk/stringify-keys)
-        meta-data (assoc "_meta" meta-data)))))
+  ([tool response]
+   (coerce-tool-response (first specs/supported-protocol-versions) tool response))
+  ([revision tool response]
+   (let [;; Handle case where response is a map with :_meta (keyword from handler)
+         meta-data (when (map? response) (:_meta response))
+         ;; Extract content - if response is a map with content keys, use them
+         content (cond
+                   (and (map? response) (:content response)) (:content response)
+                   (sequential? response) (vec response)
+                   :else [response])
+         content (if (sequential? content) (vec content) [content])
+         structured (when (:outputSchema tool) (structured-value response))
+         content (if (and structured (structured-only? response))
+                   [{:type "text", :text (json/write-value-as-string structured)}]
+                   content)]
+     ;; NOTE: Must use string key "_meta" - keyword :_meta becomes "meta"
+     ;; due to jsonrpc4clj camelCase conversion stripping underscore prefix
+     (let [result (results/call-tool-result revision
+                                            content
+                                            {:structured structured})]
+       (cond-> result
+         (contains? result :structuredContent) (update :structuredContent
+                                                       walk/stringify-keys)
+         meta-data (assoc "_meta" meta-data))))))
 
 (defn- handle-call-tool
   [context params]
@@ -145,12 +152,13 @@
              :args (:arguments params))
   (let [tools @(:tools context)
         tool-name (:name params)
-        arguments (:arguments params)]
+        arguments (:arguments params)
+        revision (agreed-revision context)]
     (if-let [{:keys [tool handler]} (get tools tool-name)]
-      (try (coerce-tool-response tool (handler arguments))
+      (try (coerce-tool-response revision tool (handler arguments))
            (catch Exception e
              (results/call-tool-result
-               structured-revision
+               revision
                [{:type "text", :text (str "Error: " (.getMessage e))}]
                {:error? true})))
       (do

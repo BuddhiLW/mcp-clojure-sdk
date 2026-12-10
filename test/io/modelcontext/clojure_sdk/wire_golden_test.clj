@@ -72,12 +72,16 @@
     (is (= "2025-03-26"
            (get-in (answer 1 "initialize" (init-params "2025-03-26"))
                    [:result :protocolVersion]))))
+  (testing "2025-06-18 is supported and answered as asked"
+    (is (= "2025-06-18"
+           (get-in (answer 1 "initialize" (init-params "2025-06-18"))
+                   [:result :protocolVersion]))))
   (testing "an unknown or newer revision gets the server's newest"
-    (is (= "2025-03-26"
+    (is (= "2025-06-18"
            (get-in (answer 1 "initialize" (init-params "DRAFT-2025-v2"))
                    [:result :protocolVersion])))
-    (is (= "2025-03-26"
-           (get-in (answer 1 "initialize" (init-params "2025-06-18"))
+    (is (= "2025-06-18"
+           (get-in (answer 1 "initialize" (init-params "2025-11-25"))
                    [:result :protocolVersion])))))
 
 (deftest ping-golden
@@ -120,6 +124,26 @@
             :id 5,
             :result {:content [{:type "text", :text "42"}]}}
            (answer 5 "tools/call" {:name "calc-text", :arguments {}})))))
+
+(deftest tools-call-is-shaped-for-the-negotiated-revision
+  (testing "2025-06-18 is negotiated and its results carry structuredContent"
+    (let [[init called] (exchange [1 "initialize" (init-params "2025-06-18")]
+                                  [2 "tools/call" {:name "calc", :arguments {}}])]
+      (is (= "2025-06-18" (get-in init [:result :protocolVersion])))
+      (is (= {:jsonrpc "2.0",
+              :id 2,
+              :result {:content [{:type "text", :text "{\"result\":42}"}],
+                       :structuredContent {"result" 42}}}
+             called))))
+  (testing "a revision without structuredContent gets content only"
+    (doseq [revision ["2025-03-26" "2024-11-05"]]
+      (let [[init called] (exchange [1 "initialize" (init-params revision)]
+                                    [2 "tools/call" {:name "calc", :arguments {}}])]
+        (is (= revision (get-in init [:result :protocolVersion])))
+        (is (= {:jsonrpc "2.0",
+                :id 2,
+                :result {:content [{:type "text", :text "{\"result\":42}"}]}}
+               called))))))
 
 (deftest tools-call-tool-error-golden
   (is (= {:jsonrpc "2.0",

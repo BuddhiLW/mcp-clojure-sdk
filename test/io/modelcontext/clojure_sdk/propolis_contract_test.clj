@@ -6,7 +6,9 @@
             [io.modelcontext.clojure-sdk.server :as server]
             [malli.core :as m]
             [propolis.core.errors :as errors]
-            [propolis.mcp.schema :as schema]))
+            [propolis.mcp.schema :as schema]
+            [propolis.mcp.revisions :as revisions]
+            [io.modelcontext.clojure-sdk.specs :as specs]))
 
 (defn- valid? [contract revision value]
   (m/validate (schema/schema-for contract revision) value))
@@ -35,6 +37,19 @@
     (let [result (server/coerce-tool-response {:name "t"} {:type "text", :text "x"})]
       (is (valid? :call-tool-result "2024-11-05" result))
       (is (not (contains? result :structuredContent))))))
+
+(deftest call-tool-results-are-valid-on-every-supported-revision
+  (is (= ["2025-06-18" "2025-03-26" "2024-11-05"] specs/supported-protocol-versions))
+  (doseq [revision specs/supported-protocol-versions
+          response [{:result 42}
+                    {:type "text", :text "42"}
+                    {:content [{:type "text", :text "x"}], :structuredContent {:n 1}}]]
+    (testing (str revision " " (pr-str response))
+      (let [result (server/coerce-tool-response revision tool-with-output response)]
+        (is (valid? :call-tool-result revision result))
+        (is (= (and (revisions/feature? revision :structured-content)
+                    (not (contains? response :type)))
+               (contains? result :structuredContent)))))))
 
 (deftest not-found-codes-follow-mcp
   (is (= (errors/code-of :jsonrpc/invalid-params) (:code (mcp.errors/by-key :tool-not-found))))
