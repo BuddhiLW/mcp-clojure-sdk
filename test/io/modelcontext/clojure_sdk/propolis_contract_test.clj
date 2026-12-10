@@ -15,14 +15,22 @@
   {:name "calc", :inputSchema {:type "object"}, :outputSchema {:type "object"}})
 
 (deftest call-tool-results-are-valid-on-2025-06-18
-  (doseq [response [{:result 42}
-                    {:type "text", :text "42"}
-                    [{:type "text", :text "a"} {:type "text", :text "b"}]
-                    {:content [{:type "text", :text "x"}], :structuredContent {:n 1}}]]
-    (testing (pr-str response)
-      (let [result (server/coerce-tool-response tool-with-output response)]
-        (is (valid? :call-tool-result "2025-06-18" result))
-        (is (map? (:structuredContent result))))))
+  (testing "a map or :structuredContent answer carries it as an object"
+    (doseq [response [{:result 42}
+                      {:content [{:type "text", :text "x"}], :structuredContent {:n 1}}]]
+      (testing (pr-str response)
+        (let [result (server/coerce-tool-response tool-with-output response)]
+          (is (valid? :call-tool-result "2025-06-18" result))
+          (is (map? (:structuredContent result)))))))
+  (testing "content blocks carry no structuredContent: none was given, and
+            {\"result\" content} cannot conform to the tool's outputSchema"
+    (doseq [response [{:type "text", :text "42"}
+                      [{:type "text", :text "a"} {:type "text", :text "b"}]
+                      {:content [{:type "text", :text "x"}]}]]
+      (testing (pr-str response)
+        (let [result (server/coerce-tool-response tool-with-output response)]
+          (is (valid? :call-tool-result "2025-06-18" result))
+          (is (not (contains? result :structuredContent)))))))
   (testing "a tool without an outputSchema carries no structuredContent"
     (let [result (server/coerce-tool-response {:name "t"} {:type "text", :text "x"})]
       (is (valid? :call-tool-result "2024-11-05" result))

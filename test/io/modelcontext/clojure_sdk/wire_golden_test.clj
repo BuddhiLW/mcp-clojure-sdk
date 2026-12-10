@@ -115,11 +115,10 @@
             :result {:content [{:type "text", :text "{\"result\":42}"}],
                      :structuredContent {"result" 42}}}
            (answer 5 "tools/call" {:name "calc", :arguments {}}))))
-  (testing "a tool with an outputSchema answering text"
+  (testing "a tool with an outputSchema answering text carries no invented structuredContent"
     (is (= {:jsonrpc "2.0",
             :id 5,
-            :result {:content [{:type "text", :text "42"}],
-                     :structuredContent {"result" [{"type" "text", "text" "42"}]}}}
+            :result {:content [{:type "text", :text "42"}]}}
            (answer 5 "tools/call" {:name "calc-text", :arguments {}})))))
 
 (deftest tools-call-tool-error-golden

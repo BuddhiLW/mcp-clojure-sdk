@@ -94,20 +94,22 @@
 
 (defn- structured-value
   "The structuredContent value of a tool with an outputSchema: the handler's
-  :structuredContent, else its bare map, else its content (which
-  call-tool-result carries as {:result content})."
-  [response content]
+  :structuredContent, else its bare map, else nil. Content blocks are not
+  structured data: wrapping them would invent a value that cannot conform to
+  the tool's outputSchema, so the result carries content only."
+  [response]
   (cond (and (map? response) (contains? response :structuredContent))
           (:structuredContent response)
         (structured-only? response) (dissoc response :_meta)
-        :else content))
+        :else nil))
 
 (defn coerce-tool-response
   "Coerces a tool response into an MCP CallToolResult.
    If the response is not sequential, wraps it in a vector.
    If the tool has an outputSchema, adds structuredContent as a JSON object
    with string keys: a bare map answered by the handler (its JSON text becomes
-   the content), the handler's :structuredContent, or {\"result\" content}.
+   the content) or the handler's :structuredContent. A handler that answers
+   content blocks gets no structuredContent.
    Preserves _meta field from response for bidirectional async communication.
 
    IMPORTANT: Uses string key \"_meta\" not keyword :_meta because jsonrpc4clj's
@@ -122,7 +124,7 @@
                   (sequential? response) (vec response)
                   :else [response])
         content (if (sequential? content) (vec content) [content])
-        structured (when (:outputSchema tool) (structured-value response content))
+        structured (when (:outputSchema tool) (structured-value response))
         content (if (and structured (structured-only? response))
                   [{:type "text", :text (json/write-value-as-string structured)}]
                   content)]
